@@ -1,0 +1,279 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8"/>
+<title>Hello Kitty 传票日历</title>
+<style>
+  *{margin:0;padding:0;box-sizing:border-box;font-family:"Microsoft YaHei",sans-serif;}
+  body{background:#fff7fc;color:#333;padding:10px;display:flex;justify-content:center;}
+  .widget{
+    width:760px;height:780px;
+    background:#fffafc;
+    border-radius:24px;
+    padding:20px;
+    border:2px solid #f8c8dc;
+    box-shadow:0 8px 30px rgba(255,183,212,0.25);
+  }
+  .kitty{
+    width:100px;height:100px;
+    background:url('https://img.hellokitty.com/images/character/hello-kitty.png') center/contain no-repeat;
+    margin:0 auto 8px;
+  }
+  .clock{text-align:center;font-size:20px;color:#ff5cc1;margin-bottom:10px}
+  .top{display:flex;justify-content:space-between;margin-bottom:12px}
+  .month{font-size:20px;font-weight:bold;color:#ff5cc1}
+  .btn{background:#ff7cc2;color:#fff;border:none;padding:6px 12px;border-radius:10px;cursor:pointer}
+  
+  .week{display:grid;grid-template-columns:repeat(7,1fr);gap:6px;margin-bottom:8px}
+  .weekday{text-align:center;font-weight:bold;color:#ff5cc1}
+  
+  .calendar{display:grid;grid-template-columns:repeat(7,1fr);gap:8px}
+  .day{
+    background:#fff;border:1px solid #f8c8dc;border-radius:12px;padding:8px;
+    min-height:90px;position:relative;cursor:pointer;
+  }
+  .daynum{font-weight:bold;color:#ff5cc1;margin-bottom:4px}
+  .tasks{font-size:11px;line-height:1.3;max-height:60px;overflow:hidden}
+  .today{background:#fff5fc;border-color:#ff7cc2}
+  .has-file{border-left:4px solid #ff3399;background:#fff9fd}
+  .selected{background:#ffe6f7;border-color:#ff5cc1}
+
+  .toolbar{
+    margin-top:12px;
+    display:flex;gap:8px;
+  }
+  .file-box{flex:1;}
+  .pdf-btn{
+    background:#ff7cc2;color:#fff;border:none;padding:8px 12px;border-radius:12px;width:100%;cursor:pointer;
+  }
+  #fileUpload{display:none;}
+
+  .input-bar{
+    margin-top:8px;
+    display:flex;gap:6px;
+  }
+  .time-input{
+    width:100px;padding:8px;border:1px solid #f8c8dc;border-radius:12px;outline:none;
+  }
+  .title-input{
+    flex:1;padding:8px;border:1px solid #f8c8dc;border-radius:12px;outline:none;
+  }
+  .add-btn{
+    background:#ff7cc2;color:#fff;border:none;padding:8px 14px;border-radius:12px;cursor:pointer;
+  }
+  .del-btn{
+    background:#ff5cc1;color:#fff;border:none;padding:8px 14px;border-radius:12px;cursor:pointer;
+  }
+
+  .remind{
+    position:fixed;top:10px;left:50%;transform:translateX(-50%);
+    background:#ff5cc1;color:#fff;padding:12px 20px;border-radius:14px;font-weight:bold;z-index:999;display:none
+  }
+  .modal{
+    position:fixed;inset:0;background:rgba(0,0,0,0.5);display:none;
+    align-items:center;justify-content:center;z-index:999;
+  }
+  .modal-body{
+    background:#fff;width:90%;height:90%;border-radius:18px;padding:20px;display:flex;flex-direction:column;
+  }
+  .file-view{flex:1;border:1px solid #f8c8dc;border-radius:12px;overflow:hidden;}
+  .close-btn{background:#ff7cc2;color:#fff;border:none;padding:10px;border-radius:12px;cursor:pointer;margin-top:10px;}
+</style>
+</head>
+<body>
+
+<div class="widget">
+  <div class="kitty"></div>
+  <div class="clock" id="clock"></div>
+  
+  <div class="top">
+    <button class="btn" onclick="last()">< 上月</button>
+    <div class="month" id="monthTxt"></div>
+    <button class="btn" onclick="next()">下月 ></button>
+  </div>
+
+  <div class="week">
+    <div class="weekday">日</div>
+    <div class="weekday">一</div>
+    <div class="weekday">二</div>
+    <div class="weekday">三</div>
+    <div class="weekday">四</div>
+    <div class="weekday">五</div>
+    <div class="weekday">六</div>
+  </div>
+
+  <div class="calendar" id="cal"></div>
+
+  <div class="toolbar">
+    <div class="file-box">
+      <label for="fileUpload" class="pdf-btn">📎 为此日期上传PDF/图片</label>
+      <input type="file" id="fileUpload" accept="application/pdf,image/*">
+    </div>
+    <button class="del-btn" onclick="delSelected()">🗑️ 清空当日数据</button>
+  </div>
+
+  <div class="input-bar">
+    <input class="time-input" id="timeText" placeholder="09:00" value="09:00">
+    <input class="title-input" id="titleText" placeholder="开庭/会议等">
+    <button class="add-btn" onclick="addTask()">➕ 添加日程</button>
+  </div>
+</div>
+
+<div class="modal" id="modal">
+  <div class="modal-body">
+    <div class="file-view" id="fileView"></div>
+    <button class="close-btn" onclick="closeFile()">关闭查看</button>
+  </div>
+</div>
+
+<div class="remind" id="remind"></div>
+
+<script>
+let cur = new Date();
+let selectedDate = "";
+
+// 时钟
+setInterval(()=>{
+  document.getElementById("clock").innerText = new Date().toLocaleTimeString();
+},1000);
+
+// 渲染月历
+function render(){
+  const y = cur.getFullYear(), m = cur.getMonth();
+  document.getElementById("monthTxt").innerText = `${y}年${m+1}月`;
+  const first = new Date(y,m,1).getDay();
+  const days = new Date(y,m+1,0).getDate();
+  const cal = document.getElementById("cal");
+  cal.innerHTML = "";
+
+  for(let i=0;i<first;i++) cal.appendChild(document.createElement("div"));
+
+  for(let d=1;d<=days;d++){
+    const date = `${y}-${String(m+1).padStart(2,0)}-${String(d).padStart(2,0)}`;
+    const el = document.createElement("div");
+    el.className = "day";
+    
+    const tasks = getTasks(date);
+    const hasFile = getFile(date) ? true : false;
+
+    if(hasFile) el.classList.add("has-file");
+    if(date === new Date().toISOString().split("T")[0]) el.classList.add("today");
+    if(date === selectedDate) el.classList.add("selected");
+
+    el.innerHTML = `<div class="daynum">${d}</div><div class="tasks"></div>`;
+    const box = el.querySelector(".tasks");
+    
+    tasks.slice(0,3).forEach(t=>{
+      const div = document.createElement("div");
+      div.innerText = `${t.time} ${t.title}`;
+      box.appendChild(div);
+    });
+
+    // 点击日期格子 → 直接打开该日期文件
+    el.onclick = ()=>{      
+      selectDate(date);
+      const f = getFile(date);
+      if(f){
+        openFile(f);
+      }
+    };
+    cal.appendChild(el);
+  }
+}
+
+// 存储
+function getTasks(date){ return JSON.parse(localStorage.getItem("task_"+date)||"[]") }
+function setTasks(date,list){ localStorage.setItem("task_"+date,JSON.stringify(list)) }
+function getFile(date){ return localStorage.getItem("file_"+date) || "" }
+function setFile(date,url){ localStorage.setItem("file_"+date,url) }
+
+// 选择日期
+function selectDate(date){
+  selectedDate = date;
+  render();
+}
+
+// 添加日程
+function addTask(){
+  if(!selectedDate){alert("先点击日期！");return}
+  const time = document.getElementById("timeText").value.trim();
+  const title = document.getElementById("titleText").value.trim();
+  if(!time||!title){alert("填写时间和事项");return}
+  const tasks = getTasks(selectedDate);
+  tasks.push({time,title});
+  setTasks(selectedDate,tasks);
+  render();
+}
+
+// 删除
+function delSelected(){
+  if(!selectedDate)return;
+  if(!confirm("删除该日期所有内容？"))return;
+  localStorage.removeItem("task_"+selectedDate);
+  localStorage.removeItem("file_"+selectedDate);
+  render();
+}
+
+// 上传文件
+document.getElementById("fileUpload").onchange = function(e){
+  if(!selectedDate){alert("先点选日期！");return}
+  const file = e.target.files[0];
+  if(!file)return;
+  const reader = new FileReader();
+  reader.readAsDataURL(file);
+  reader.onload = function(){
+    setFile(selectedDate, reader.result);
+    alert("已绑定！点击该日期即可打开");
+    render();
+  };
+};
+
+// 打开文件（修复版）
+function openFile(url){
+  const viewer = document.getElementById("fileView");
+  if(!url){alert("无文件");return}
+  if(url.includes("application/pdf")){
+    viewer.innerHTML = `<embed src="${url}" type="application/pdf" style="width:100%;height:100%;border:none;">`;
+  }else{
+    viewer.innerHTML = `<img src="${url}" style="width:100%;height:100%;object-fit:contain;">`;
+  }
+  document.getElementById("modal").style.display = "flex";
+}
+function closeFile(){
+  document.getElementById("modal").style.display = "none";
+}
+
+// 提醒
+function remindCheck(){
+  const tomorrow = new Date();
+  tomorrow.setDate(tomorrow.getDate()+1);
+  const tDate = tomorrow.toISOString().split("T")[0];
+  let all = [];
+  for(let k in localStorage){
+    if(k.startsWith("task_")){
+      const date = k.replace("task_","");
+      const tasks = JSON.parse(localStorage.getItem(k)||"[]");
+      tasks.forEach(t=>all.push({date,...t}));
+    }
+  }
+  const list = all.filter(i=>i.date===tDate);
+  if(list.length>0){
+    let s = "⚠️ 明天有安排！\n";
+    list.forEach(i=>s+=`${i.time} ${i.title}\n`);
+    const r = document.getElementById("remind");
+    r.innerText = s; r.style.display="block";
+    setTimeout(()=>r.style.display="none",8000);
+  }
+}
+
+// 月份切换
+function last(){cur.setMonth(cur.getMonth()-1);render()}
+function next(){cur.setMonth(cur.getMonth()+1);render()}
+
+// 启动
+render();
+remindCheck();
+setInterval(remindCheck,3600000);
+</script>
+</body>
+</html>
